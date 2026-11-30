@@ -73,8 +73,13 @@ func OwnershipValidityPredicate(bound TimeBound) string {
 // matching the key-shaped GitLab rows that exist today (their
 // team_project_ownership.project_id holds `full.chaos/dev-health-ops`,
 // which IS projects.project_key for that row).
+//
+// The requested subjects filter the RESULT, not the catalog the ownership
+// rows resolve against: a row whose project_id names a requested project
+// and whose project_key names an unrequested one is still a conflict, and
+// filtering first would hide the other side and keep the row.
 func ProjectOwnershipJoinSQL(ownershipPredicate string) string {
-	return projectOwnershipJoinOver(ProjectIdentityJoinSQL(), ownershipPredicate)
+	return projectOwnershipJoinOver(ProjectIdentityCatalogSQL(), ownershipPredicate, " AND concat(provider, ':', id) IN {ids:Array(String)}")
 }
 
 // TeamRepositoryOwnershipSQL is the team -> repository hop one step past
@@ -94,10 +99,10 @@ func TeamRepositoryOwnershipSQL(ownershipPredicate string) string {
 // does any team own" once per statement. Both forms share one body, so the
 // identity match and the ownership-row union cannot drift between them.
 func ProjectOwnershipCatalogJoinSQL(ownershipPredicate string) string {
-	return projectOwnershipJoinOver(ProjectIdentityCatalogSQL(), ownershipPredicate)
+	return projectOwnershipJoinOver(ProjectIdentityCatalogSQL(), ownershipPredicate, "")
 }
 
-func projectOwnershipJoinOver(projects, ownershipPredicate string) string {
+func projectOwnershipJoinOver(projects, ownershipPredicate, subjectPredicate string) string {
 	// ONE join against ONE copy of the identity expansion (CHAOS-4552).
 	//
 	// Before this, two arms each embedded a full copy of ProjectIdentityJoinSQL's
@@ -157,24 +162,43 @@ func projectOwnershipJoinOver(projects, ownershipPredicate string) string {
 	// the answer. Collapsing at the grain the caller consumes, (provider,
 	// resolved project id, team), removes both at once -- unchanged from
 	// before this change.
+	//
+	// FAIL CLOSED on a conflicting identity. Each ownership row carries its
+	// own (ownership_ref, ownership_key) through both arms, so after the
+	// join the rows one ownership row produced can be compared: when its
+	// project_id and its project_key resolve to DIFFERENT projects, at most
+	// one of the two ownerships is real and nothing in the row says which,
+	// so it yields neither. acr's project-team graph producer applies the
+	// same rule with the same partition. min() = max() is "exactly one
+	// resolved project" without a windowed DISTINCT aggregate. A clean row
+	// for the same team and project has its own (ref, key) partition and
+	// still reaches.
 	ownership := `(
-		SELECT provider, ` + ProjectOwnershipJoinColumn + ` AS scope_value, team_id, '' AS required_scope_kind
+		SELECT provider, ` + ProjectOwnershipJoinColumn + ` AS scope_value, team_id, '' AS required_scope_kind,
+			` + ProjectOwnershipJoinColumn + ` AS ownership_ref, ifNull(project_key, '') AS ownership_key
 		FROM team_project_ownership FINAL
 		WHERE org_id = {org_id:String} AND ` + ProjectOwnershipJoinColumn + ` IS NOT NULL` + ownershipPredicate + `
-		GROUP BY provider, ` + ProjectOwnershipJoinColumn + `, team_id
+		GROUP BY provider, ` + ProjectOwnershipJoinColumn + `, team_id, ownership_key
 
 		UNION ALL
 
-		SELECT provider, ifNull(project_key, '') AS scope_value, team_id, 'key' AS required_scope_kind
+		SELECT provider, ifNull(project_key, '') AS scope_value, team_id, 'key' AS required_scope_kind,
+			` + ProjectOwnershipJoinColumn + ` AS ownership_ref, ifNull(project_key, '') AS ownership_key
 		FROM team_project_ownership FINAL
 		WHERE org_id = {org_id:String} AND project_key IS NOT NULL AND project_key != ''` + ownershipPredicate + `
-		GROUP BY provider, project_key, team_id
+		GROUP BY provider, project_key, team_id, ` + ProjectOwnershipJoinColumn + `
 	) AS o`
 	return `(
 	SELECT provider, id, team_id
-	FROM ` + projects + `
-	INNER JOIN ` + ownership + ` ON o.provider = p.provider AND o.scope_value = p.scope
-	WHERE o.required_scope_kind = '' OR p.scope_kind = o.required_scope_kind
+	FROM (
+		SELECT p.provider AS provider, p.id AS id, o.team_id AS team_id,
+			min(p.id) OVER (PARTITION BY o.provider, o.ownership_ref, o.ownership_key) AS ownership_first_id,
+			max(p.id) OVER (PARTITION BY o.provider, o.ownership_ref, o.ownership_key) AS ownership_last_id
+		FROM ` + projects + `
+		INNER JOIN ` + ownership + ` ON o.provider = p.provider AND o.scope_value = p.scope
+		WHERE o.required_scope_kind = '' OR p.scope_kind = o.required_scope_kind
+	)
+	WHERE ownership_first_id = ownership_last_id` + subjectPredicate + `
 	GROUP BY provider, id, team_id
 ) AS p`
 }
