@@ -69,8 +69,13 @@ const BugfixSubcategoryKey = "quality.bugfix"
 //
 // A work unit whose evidence resolves to more than one team is attributed
 // to the team with the most distinct resolved work items (ties broken by
-// the lexicographically largest team_id) -- the same majority vote
-// `build_unit_team_subquery` performs, never summed or split across teams.
+// the lexicographically largest team_id), never summed or split across teams.
+//
+// An evidence ref carries no repository, and work_item_team_attributions is
+// keyed by (repo_id, work_item_id): the same jira or linear id can be held
+// under two repositories. When its primary rows name more than one team, the
+// ref cannot say which item it means, so the id gives no vote (fail closed).
+// Rows that all name one team still vote once for it.
 // A work unit with no resolvable team contributes to no row at all (never
 // a synthetic "unassigned" team_id).
 //
@@ -111,7 +116,7 @@ repo_lookup AS (
     GROUP BY org_id, id
 ),
 wita AS (
-    SELECT work_item_id, team_id, team_name
+    SELECT work_item_id, max(team_id) AS team_id, max(team_name) AS team_name
     FROM work_item_team_attributions FINAL
     WHERE org_id = {org_id:String}
       AND is_primary = 1
@@ -121,6 +126,8 @@ wita AS (
           WHERE org_id = {org_id:String}
           GROUP BY work_item_id
       )
+    GROUP BY work_item_id
+    HAVING min(nullIf(team_id, '')) = max(nullIf(team_id, ''))
 ),
 resolved AS (
     SELECT
