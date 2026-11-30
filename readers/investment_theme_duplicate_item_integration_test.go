@@ -18,16 +18,15 @@ import (
 )
 
 // ReadTeamThemeMix resolves an evidence ref to a team through
-// work_item_team_attributions keyed on work_item_id alone. These cells pin
-// what it does when one item id is attributed under two repositories, so the
-// behaviour is a named, executed limit rather than an assumption:
+// work_item_team_attributions keyed on work_item_id alone: an evidence ref
+// carries no repository, so an id attributed under two repositories cannot
+// be told apart. These cells pin what it does then, so the behaviour is a
+// named, executed limit rather than an assumption:
 //
-//   - the same team under both repositories: the work unit is counted once;
-//   - two different teams: the work unit goes to the team with the larger
-//     team_id (the reader's documented tie-break), never to both and never
-//     to neither. Unlike ReadProjectThemeMix this reader does not fail closed
-//     on the collision, because its result is the ops Investment view's
-//     majority vote and must not diverge from it.
+//   - the same team under both repositories: the work unit is counted once
+//     (both rows name the same team, so there is nothing to choose);
+//   - two different teams: the id gives no vote (fail closed). Nothing in the
+//     ref says which item it names, so neither team is asserted.
 //
 // ttmClient builds a fresh database with the team theme mix tables, runs the
 // seed statements and returns a query client on it.
@@ -114,8 +113,55 @@ func TestIntegrationReadTeamThemeMixItemIDUnderTwoRepositories(t *testing.T) {
 	if risk["team-same"] != 1 {
 		t.Errorf("same team under two repositories = %v, want the unit counted once (1)", risk["team-same"])
 	}
-	if risk["team-b"] != 1 || risk["team-a"] != 0 {
-		t.Errorf("two teams = a:%v b:%v, want the whole unit on the larger team id (b:1, a:0)", risk["team-a"], risk["team-b"])
+	if risk["team-b"] != 0 || risk["team-a"] != 0 {
+		t.Errorf("two teams = a:%v b:%v, want no vote for an id two teams hold under two repositories (a:0, b:0)", risk["team-a"], risk["team-b"])
+	}
+}
+
+func ttmUnitRefs(org, id string, items []string, theme string) string {
+	refs := ""
+	for i, item := range items {
+		if i > 0 {
+			refs += ","
+		}
+		refs += `"` + item + `"`
+	}
+	return fmt.Sprintf(`INSERT INTO work_unit_investments (work_unit_id, from_ts, to_ts, effort_value, theme_distribution_json, subcategory_distribution_json, structural_evidence_json, computed_at, org_id) VALUES ('%s', '2026-02-01 00:00:00', '2026-04-01 00:00:00', 1, map('%s', 1), map(), '{"issues":[%s],"prs":[]}', '2026-03-01 00:00:00', '%s')`, id, theme, refs, org)
+}
+
+// An id two teams hold under two repositories gives no vote at all: a unit
+// whose only evidence is that id goes to no team, and a unit with other
+// evidence is decided by that evidence alone. Before, the ambiguous id voted
+// for each team and the larger team id took the tie.
+func TestIntegrationReadTeamThemeMixAmbiguousItemIDGivesNoVote(t *testing.T) {
+	const org = "ttm-ambiguous-org"
+	const repoA, repoB = "33333333-3333-4333-8333-000000000011", "33333333-3333-4333-8333-000000000012"
+	client := ttmClient(t, "ttm_ambiguous", []string{
+		ttmAttribution(org, repoA, "linear:SPLIT-1", "team-a"), ttmAttribution(org, repoB, "linear:SPLIT-1", "team-b"),
+		ttmUnitRefs(org, "u-split-only", []string{"linear:SPLIT-1"}, "risk"),
+		// team-a and team-d each hold SPLIT-2; CLEAN-1 is team-c's alone.
+		// Counting the ambiguous id ties a, c and d at one vote each and
+		// the larger team id (d) wins; without it, c is the one team.
+		ttmAttribution(org, repoA, "linear:SPLIT-2", "team-a"), ttmAttribution(org, repoB, "linear:SPLIT-2", "team-d"),
+		ttmAttribution(org, repoA, "linear:CLEAN-1", "team-c"),
+		ttmUnitRefs(org, "u-mixed", []string{"linear:SPLIT-2", "linear:CLEAN-1"}, "feature_delivery"),
+		// Control: an id under one repository still votes.
+		ttmAttribution(org, repoA, "linear:CLEAN-2", "team-a"),
+		ttmUnitRefs(org, "u-clean", []string{"linear:CLEAN-2"}, "operational"),
+	})
+	rows, err := readers.ReadTeamThemeMix(context.Background(), client, org, []string{"team-a", "team-b", "team-c", "team-d"}, readers.TimeBound{})
+	if err != nil {
+		t.Fatalf("ReadTeamThemeMix() error = %v", err)
+	}
+	got := map[string]float64{}
+	for _, row := range rows {
+		if row.Kind == "theme" {
+			got[row.TeamID+"/"+row.Key] += row.WorkUnits
+		}
+	}
+	want := map[string]float64{"team-c/feature_delivery": 1, "team-a/operational": 1}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("theme rows = %v, want %v (the ambiguous id gives no vote; CLEAN-1 decides u-mixed; CLEAN-2 still votes)", got, want)
 	}
 }
 
