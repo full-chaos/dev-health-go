@@ -148,6 +148,10 @@ func TestIntegrationReadTeamThemeMixAmbiguousItemIDGivesNoVote(t *testing.T) {
 		// Control: an id under one repository still votes.
 		ttmAttribution(org, repoA, "linear:CLEAN-2", "team-a"),
 		ttmUnitRefs(org, "u-clean", []string{"linear:CLEAN-2"}, "operational"),
+		// Control: two primary teams on ONE repository's item are not an
+		// ambiguous id; the vote's tie-break still decides (larger team id).
+		ttmAttribution(org, repoA, "linear:TWO-1", "team-a"), ttmAttribution(org, repoA, "linear:TWO-1", "team-b"),
+		ttmUnitRefs(org, "u-two-primary", []string{"linear:TWO-1"}, "quality"),
 	})
 	rows, err := readers.ReadTeamThemeMix(context.Background(), client, org, []string{"team-a", "team-b", "team-c", "team-d"}, readers.TimeBound{})
 	if err != nil {
@@ -159,9 +163,9 @@ func TestIntegrationReadTeamThemeMixAmbiguousItemIDGivesNoVote(t *testing.T) {
 			got[row.TeamID+"/"+row.Key] += row.WorkUnits
 		}
 	}
-	want := map[string]float64{"team-c/feature_delivery": 1, "team-a/operational": 1}
+	want := map[string]float64{"team-c/feature_delivery": 1, "team-a/operational": 1, "team-b/quality": 1}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("theme rows = %v, want %v (the ambiguous id gives no vote; CLEAN-1 decides u-mixed; CLEAN-2 still votes)", got, want)
+		t.Errorf("theme rows = %v, want %v (the ambiguous id gives no vote; CLEAN-1 decides u-mixed; CLEAN-2 still votes; one repository's two primary teams keep the tie-break)", got, want)
 	}
 }
 
