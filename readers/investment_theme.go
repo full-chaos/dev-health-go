@@ -69,8 +69,15 @@ const BugfixSubcategoryKey = "quality.bugfix"
 //
 // A work unit whose evidence resolves to more than one team is attributed
 // to the team with the most distinct resolved work items (ties broken by
-// the lexicographically largest team_id) -- the same majority vote
-// `build_unit_team_subquery` performs, never summed or split across teams.
+// the lexicographically largest team_id), never summed or split across teams.
+//
+// An evidence ref carries no repository, and work_item_team_attributions is
+// keyed by (repo_id, work_item_id): the same jira or linear id can be held
+// under two repositories. When its primary rows sit under more than one
+// repository AND name more than one team, the ref cannot say which item it
+// means, so the id gives no vote (fail closed). The same team under two
+// repositories still votes once, and several primary teams on one
+// repository's item keep the vote above.
 // A work unit with no resolvable team contributes to no row at all (never
 // a synthetic "unassigned" team_id).
 //
@@ -112,15 +119,22 @@ repo_lookup AS (
 ),
 wita AS (
     SELECT work_item_id, team_id, team_name
-    FROM work_item_team_attributions FINAL
-    WHERE org_id = {org_id:String}
-      AND is_primary = 1
-      AND (work_item_id, computed_at) IN (
-          SELECT work_item_id, max(computed_at)
-          FROM work_item_team_attributions
-          WHERE org_id = {org_id:String}
-          GROUP BY work_item_id
-      )
+    FROM (
+        SELECT work_item_id, team_id, team_name,
+            min(repo_id) OVER item != max(repo_id) OVER item
+                AND ifNull(min(nullIf(team_id, '')) OVER item != max(nullIf(team_id, '')) OVER item, 0) AS ambiguous_item
+        FROM work_item_team_attributions FINAL
+        WHERE org_id = {org_id:String}
+          AND is_primary = 1
+          AND (work_item_id, computed_at) IN (
+              SELECT work_item_id, max(computed_at)
+              FROM work_item_team_attributions
+              WHERE org_id = {org_id:String}
+              GROUP BY work_item_id
+          )
+        WINDOW item AS (PARTITION BY work_item_id)
+    )
+    WHERE NOT ambiguous_item
 ),
 resolved AS (
     SELECT
