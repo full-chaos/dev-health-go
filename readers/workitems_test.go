@@ -72,6 +72,22 @@ func TestReadWorkItemTitle(t *testing.T) {
 	}
 }
 
+// TestReadWorkItemTitleSelectsCreatedAndUpdatedTimes pins that the title row
+// carries the item's created and last updated times from the same read.
+func TestReadWorkItemTitleSelectsCreatedAndUpdatedTimes(t *testing.T) {
+	t.Parallel()
+	client := &fakeClient{}
+	if _, err := readers.ReadWorkItemTitle(context.Background(), client, "org-1", []string{"repo-1:WIDGET-101"}); err != nil {
+		t.Fatalf("ReadWorkItemTitle() error = %v", err)
+	}
+	statement := client.queries[0].statement
+	for _, column := range []string{"toTimeZone(w.created_at, 'UTC')", "toTimeZone(w.updated_at, 'UTC')"} {
+		if !strings.Contains(statement, column) {
+			t.Errorf("statement = %q, want it to select %s", statement, column)
+		}
+	}
+}
+
 func TestReadWorkItemCompletion(t *testing.T) {
 	t.Parallel()
 	t.Run("completed row scans the timestamp", func(t *testing.T) {
