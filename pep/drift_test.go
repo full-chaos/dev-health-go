@@ -73,16 +73,16 @@ func TestEveryWireReasonIsAnAllowOrADenyReason(t *testing.T) {
 			allows++
 		}
 	}
-	if allows != 3 || len(allowReasons) != allows+len(acceptAheadReasons) {
-		t.Fatalf("allow reasons: %d listed, %d in the wire set, %d accepted ahead; want 3 in the wire set and every other one accepted ahead", len(allowReasons), allows, len(acceptAheadReasons))
+	if allows != 4 || len(allowReasons) != allows+len(acceptAheadReasons) {
+		t.Fatalf("allow reasons: %d listed, %d in the wire set, %d accepted ahead; want 4 in the wire set and every other one accepted ahead", len(allowReasons), allows, len(acceptAheadReasons))
 	}
 }
 
 // The accept-ahead set is pinned, holds allow reasons only, and stays outside the contract: a code the contract names is
 // in wireReasons and must leave this set in the same corpus re-sync.
 func TestAcceptAheadReasonsArePinnedAllowsOutsideTheContract(t *testing.T) {
-	if got := sortedReasons(acceptAheadReasons); !reflect.DeepEqual(got, []string{"allowed_by_platform_admin"}) {
-		t.Fatalf("accept-ahead reasons %v, want [allowed_by_platform_admin]", got)
+	if got := sortedReasons(acceptAheadReasons); len(got) != 0 {
+		t.Fatalf("accept-ahead reasons %v, want none", got)
 	}
 	contract := enumOf(t, schemaProp(t, "authorization_decision.v1.schema.json", "properties", "reason_code"))
 	var vocab struct {

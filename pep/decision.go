@@ -92,7 +92,7 @@ const (
 )
 
 var wireReasons = []Reason{
-	ReasonAllowedByMembershipDefault, ReasonAllowedByRepositoryGrant, ReasonAllowedByRole,
+	ReasonAllowedByMembershipDefault, ReasonAllowedByPlatformAdmin, ReasonAllowedByRepositoryGrant, ReasonAllowedByRole,
 	ReasonDelegationInvalid, ReasonGrantAbsent, ReasonGrantExpired, ReasonGrantRevoked, ReasonImpersonationDenied,
 	ReasonWireInvalidRequest, ReasonNoMembership, ReasonOrgMismatch, ReasonOrganizationInactive,
 	ReasonPlatformRoleAbsent, ReasonPrincipalInactive, ReasonRepositoryAllowlistTooLarge, ReasonRepositoryNotGranted, ReasonRepositoryUnresolved, ReasonResourceMismatch,
@@ -110,7 +110,7 @@ var localReasons = []Reason{
 // CHAOS-13201): a PDP may send one only after every PEP runs a release that accepts it, or an older PEP reads the
 // decision as malformed. They are not in WireReasons. The corpus re-sync to the ops commit that adds a code to the
 // contract moves it into wireReasons and removes it here in the same change.
-var acceptAheadReasons = []Reason{ReasonAllowedByPlatformAdmin}
+var acceptAheadReasons []Reason
 
 var allowReasons = map[Reason]bool{
 	ReasonAllowedByMembershipDefault: true,
