@@ -236,8 +236,10 @@ func probeRows(arm string, n int) [][]any {
 			rows[i] = []any{"repo-" + strconv.Itoa(i)}
 		case "status":
 			rows[i] = []any{id, "value", "repo-1", "jira"}
+		case "title":
+			rows[i] = []any{id, "value", "repo-1", mustZeroTime(), mustZeroTime()}
 		default:
-			// title and identity scan (id, string, repo_id).
+			// identity scans (id, string, repo_id).
 			rows[i] = []any{id, "value", "repo-1"}
 		}
 	}

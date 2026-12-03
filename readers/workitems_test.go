@@ -62,12 +62,14 @@ func TestReadWorkItemStatus(t *testing.T) {
 
 func TestReadWorkItemTitle(t *testing.T) {
 	t.Parallel()
-	client := &fakeClient{tables: []fakeTable{{match: "FROM work_items", rows: [][]any{{"WIDGET-101", "Investigate checkout flake", "repo-1"}}}}}
+	createdAt := mustTime(t, "2026-01-02T09:30:00Z")
+	updatedAt := mustTime(t, "2026-01-14T12:00:00Z")
+	client := &fakeClient{tables: []fakeTable{{match: "FROM work_items", rows: [][]any{{"WIDGET-101", "Investigate checkout flake", "repo-1", createdAt, updatedAt}}}}}
 	rows, err := readers.ReadWorkItemTitle(context.Background(), client, "org-1", []string{"repo-1:WIDGET-101"})
 	if err != nil {
 		t.Fatalf("ReadWorkItemTitle() error = %v", err)
 	}
-	if len(rows) != 1 || rows[0] != (readers.WorkItemTitleRow{ID: "WIDGET-101", Title: "Investigate checkout flake", RepoID: "repo-1"}) {
+	if len(rows) != 1 || rows[0] != (readers.WorkItemTitleRow{ID: "WIDGET-101", Title: "Investigate checkout flake", RepoID: "repo-1", CreatedAt: createdAt, UpdatedAt: updatedAt}) {
 		t.Fatalf("rows = %#v", rows)
 	}
 }
