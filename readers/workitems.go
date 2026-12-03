@@ -69,11 +69,14 @@ func ReadWorkItemStatusWithScopeAndRowLimit(ctx context.Context, client QueryCli
 	return rows, nil
 }
 
-// WorkItemTitleRow is one row of work_items.title.
+// WorkItemTitleRow is one row of work_items.title, with the item's created
+// and last updated times.
 type WorkItemTitleRow struct {
-	ID     string
-	Title  string
-	RepoID string
+	ID        string
+	Title     string
+	RepoID    string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // ReadWorkItemTitle reads work_items.title -- minimal work descriptors --
@@ -106,12 +109,12 @@ func ReadWorkItemTitleWithScope(ctx context.Context, client QueryClient, orgID s
 // this package exposes: an authorization scope, per-statement SETTINGS, and
 // a caller-chosen row bound. See ReadWorkItemStatusWithScopeAndRowLimit.
 func ReadWorkItemTitleWithScopeAndRowLimit(ctx context.Context, client QueryClient, orgID string, ids []string, scope AuthorizationScope, settings Settings, limit int) ([]WorkItemTitleRow, error) {
-	statement, scopeBindings := workItemReadStatement(`w.work_item_id, ifNull(w.title, ''), toString(w.repo_id)`, "", workItemKeyOrder, scope, settings, limit)
+	statement, scopeBindings := workItemReadStatement(`w.work_item_id, ifNull(w.title, ''), toString(w.repo_id), toTimeZone(w.created_at, 'UTC'), toTimeZone(w.updated_at, 'UTC')`, "", workItemKeyOrder, scope, settings, limit)
 
 	var rows []WorkItemTitleRow
 	err := QueryOrgScopedNamed(ctx, client, "ReadWorkItemTitle", statement, orgID, ids, func(row RowScanner) error {
 		var r WorkItemTitleRow
-		if scanErr := row.Scan(&r.ID, &r.Title, &r.RepoID); scanErr != nil {
+		if scanErr := row.Scan(&r.ID, &r.Title, &r.RepoID, &r.CreatedAt, &r.UpdatedAt); scanErr != nil {
 			return scanErr
 		}
 		rows = append(rows, r)

@@ -270,7 +270,7 @@ LIMIT 7`,
 				_, err := readers.ReadWorkItemTitle(context.Background(), client, orgID, ids)
 				return err
 			},
-			wantStatement: `SELECT w.work_item_id, ifNull(w.title, ''), toString(w.repo_id)
+			wantStatement: `SELECT w.work_item_id, ifNull(w.title, ''), toString(w.repo_id), toTimeZone(w.created_at, 'UTC'), toTimeZone(w.updated_at, 'UTC')
 FROM work_items AS w FINAL
 WHERE w.org_id = {org_id:String} AND concat(toString(w.repo_id), ':', w.work_item_id) IN {ids:Array(String)}
 ORDER BY w.repo_id, w.work_item_id
@@ -286,7 +286,7 @@ LIMIT 200`,
 				_, err := readers.ReadWorkItemTitleWithRowLimit(context.Background(), client, orgID, ids, 7)
 				return err
 			},
-			wantStatement: `SELECT w.work_item_id, ifNull(w.title, ''), toString(w.repo_id)
+			wantStatement: `SELECT w.work_item_id, ifNull(w.title, ''), toString(w.repo_id), toTimeZone(w.created_at, 'UTC'), toTimeZone(w.updated_at, 'UTC')
 FROM work_items AS w FINAL
 WHERE w.org_id = {org_id:String} AND concat(toString(w.repo_id), ':', w.work_item_id) IN {ids:Array(String)}
 ORDER BY w.repo_id, w.work_item_id
