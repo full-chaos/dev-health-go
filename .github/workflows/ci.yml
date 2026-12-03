@@ -100,6 +100,7 @@ jobs:
             repo_id String,
             completed_at Nullable(DateTime64(6, 'UTC')),
             created_at DateTime64(6, 'UTC'),
+            updated_at DateTime64(6, 'UTC'),
             provider String,
             project_id String
           ) ENGINE = ReplacingMergeTree ORDER BY (org_id, repo_id, work_item_id)"
