@@ -109,7 +109,7 @@ func corpusVerifier(t testing.TB, m corpusManifest, row corpusRow) *Verifier {
 // jwks corpora were copied from. scripts/sync-corpus.sh rewrites testdata/SOURCE
 // and the corpus files only; the same commit must also update this constant by
 // hand, so the three move together.
-const corpusOpsCommit = "7440bc7b590256c6c680e9e9ddce63ec873ff089"
+const corpusOpsCommit = "56d15433cb5c8837a535b19e75eaee715198e3d3"
 
 // corpusFileSet is the exact file set the three corpora may hold: each
 // manifest.json, the access-token README and jwks, and one file per manifest
